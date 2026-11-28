@@ -582,8 +582,9 @@ def wrap(draw, text, fnt, maxw):
     return lines + ([cur] if cur else [])
 
 
-def caption_frames(words, hook, seam_y, cap_y, dur, outdir):
-    """Build one transparent 1080x1920 PNG per caption state + an ffconcat list."""
+def caption_frames(words, hook, seam_y, cap_y, dur, outdir, big_hook=False, hook_hl=()):
+    """Build one transparent 1080x1920 PNG per caption state + an ffconcat list.
+    big_hook: 2-line hook in big stroked letters above the gameplay, words in hook_hl coloured yellow."""
     from PIL import Image, ImageDraw
     outdir.mkdir(exist_ok=True)
     hf, cf_ = font(50), font(84)
@@ -591,7 +592,29 @@ def caption_frames(words, hook, seam_y, cap_y, dur, outdir):
     def base():
         im = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        if hook:
+        if hook and big_hook:
+            hl = {w.upper().strip(".,!?…'") for w in hook_hl}
+            size = 96
+            while True:
+                bf = font(size)
+                lines = wrap(d, hook.upper(), bf, 960)
+                if len(lines) <= 2 or size <= 60:
+                    break
+                size -= 4
+            lines = lines[:2]
+            lh = int(size * 1.12)
+            top = seam_y - 36 - lh * len(lines)
+            for i, l in enumerate(lines):
+                ws = l.split()
+                sp = d.textlength(" ", font=bf)
+                total = sum(d.textlength(w, font=bf) for w in ws) + sp * (len(ws) - 1)
+                x = 540 - total / 2
+                for w in ws:
+                    col = (255, 214, 0) if w.strip(".,!?…'") in hl else (255, 255, 255)
+                    d.text((x, top + i * lh + lh / 2), w, font=bf, fill=col, anchor="lm",
+                           stroke_width=max(6, size // 12), stroke_fill=(0, 0, 0))
+                    x += d.textlength(w, font=bf) + sp
+        elif hook:
             lines = wrap(d, hook.upper(), hf, 900)[:3]
             lh = 62
             bh = lh * len(lines) + 34
@@ -751,7 +774,11 @@ def render_one(rd, info, c, n, cookies, keep, local_src=None, src_start=None):
         vf = ("[0:v]fps=30,split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
               "boxblur=30:3,eq=brightness=-0.15[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2[base]")
         seam, cap_y = 560, 1420
-    lst = caption_frames(words, c.get("hook") or c.get("title"), seam, cap_y, dur, work / "cap")
+        if c.get("big_hook"):  # hook sits right on top of the gameplay, captions just below it
+            fgh = int(round(1080 * H / W / 2) * 2)
+            seam, cap_y = (1920 - fgh) // 2, (1920 + fgh) // 2 + 150
+    lst = caption_frames(words, c.get("hook") or c.get("title"), seam, cap_y, dur, work / "cap",
+                         big_hook=bool(c.get("big_hook")), hook_hl=c.get("hook_hl") or ())
     out = clips / f"clip_{n:02d}_{slug(c.get('title') or c.get('hook'), 40)}.mp4"
     r = run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{ss:.3f}", "-t", f"{dur:.3f}", "-i", str(src),
              "-f", "concat", "-safe", "0", "-i", str(lst), "-filter_complex",
