@@ -597,8 +597,9 @@ def caption_frames(words, hook, seam_y, cap_y, dur, outdir, big_hook=False, hook
             size = 96
             while True:
                 bf = font(size)
-                lines = wrap(d, hook.upper(), bf, 960)
-                if len(lines) <= 2 or size <= 60:
+                lines = ([l.strip() for l in hook.upper().split("|")] if "|" in hook
+                         else wrap(d, hook.upper(), bf, 960))
+                if (len(lines) <= 2 and max(d.textlength(l, font=bf) for l in lines) <= 1000) or size <= 60:
                     break
                 size -= 4
             lines = lines[:2]
